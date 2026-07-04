@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TournamentStatus {
+  SCHEDULED
+  FINALIZED
+}
+
+model Tournament {
+  id        String            @id @default(uuid())
+  name      String
+  startsAt  DateTime
+  endsAt    DateTime
+  status    TournamentStatus  @default(SCHEDULED)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  processedBets   ProcessedBet[]
+  finalPlacements FinalPlacement[]
+
+  // used to find "which tournaments is this bet's createdAt inside of" on every /bet call
+  @@index([startsAt, endsAt])
+}
+
+// One row per (tournament, externalBetId). The unique constraint is what makes
+// bet ingestion idempotent - a duplicate insert fails fast and cheaply instead
+// of us having to read-then-write.
+model ProcessedBet {
+  id            String   @id @default(uuid())
+  tournamentId  String
+  externalBetId String
+  playerId      String
+  amount        Int
+  currency      String
+  betCreatedAt  DateTime
+  createdAt     DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@unique([tournamentId, externalBetId])
+  @@index([tournamentId, playerId])
+}
+
+// Snapshot of the Redis leaderboard taken once, by the BullMQ job, after endsAt.
+model FinalPlacement {
+  id           String   @id @default(uuid())
+  tournamentId String
+  playerId     String
+  score        Int
+  rank         Int
+  createdAt    DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@unique([tournamentId, playerId])
+  @@index([tournamentId, rank])
+}
