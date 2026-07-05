@@ -74,6 +74,7 @@ Covers: crediting a bet inside a tournament window, duplicate `externalBetId` no
 - A tournament's identity for dedup purposes is its Postgres `id`. `POST /tournaments` doesn't check for name/date collisions — creating "two identical tournaments" is allowed, since nothing in the spec says otherwise.
 - `amount` must be a positive integer (cents). A zero or negative bet doesn't make sense as a wager and is rejected by validation rather than silently accepted.
 - The leaderboard endpoint always reads live Redis data, even after a tournament has ended and been finalized — it's not redirected to `FinalPlacement`. That table exists specifically for "the durable, final record," which is a separate concern from "what does the live board show right now." Nothing in the spec says the live endpoint should change behavior post-finalization.
+- A bet that arrives *after* a tournament has been finalized is not counted for it, even if its `createdAt` falls inside the window. Once `FinalPlacement` is written it's authoritative; crediting a late event would fork the live board away from the recorded results. The alternative — a grace period before the snapshot runs — is easy to add (schedule the job at `endsAt + grace`) but needs a product decision on how late is acceptable, so I kept the cutoff strict.
 - No auth/rate limiting on `/bet` — out of scope for this exercise, but noted below.
 
 ## Tradeoffs / what I'd do differently for production

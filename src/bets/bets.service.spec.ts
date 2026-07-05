@@ -37,6 +37,14 @@ describe('BetsService', () => {
 
     const result = await service.processBet(bet);
 
+    expect(prisma.tournament.findMany).toHaveBeenCalledWith({
+      where: {
+        status: 'SCHEDULED',
+        startsAt: { lte: new Date(bet.createdAt) },
+        endsAt: { gte: new Date(bet.createdAt) },
+      },
+      select: { id: true },
+    });
     expect(prisma.processedBet.create).toHaveBeenCalledWith({
       data: {
         tournamentId: 'tourney-1',

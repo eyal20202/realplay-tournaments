@@ -26,8 +26,12 @@ export class BetsService {
     const betCreatedAt = new Date(dto.createdAt);
 
     // A bet can land in more than one tournament if their windows overlap.
+    // Finalized tournaments are excluded: once the snapshot job has written
+    // FinalPlacement, a late-arriving event must not fork the live board
+    // away from the recorded final results.
     const activeTournaments = await this.prisma.tournament.findMany({
       where: {
+        status: 'SCHEDULED',
         startsAt: { lte: betCreatedAt },
         endsAt: { gte: betCreatedAt },
       },
