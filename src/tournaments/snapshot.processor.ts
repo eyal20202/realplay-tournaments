@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
@@ -41,5 +41,24 @@ export class SnapshotProcessor extends WorkerHost {
     });
 
     this.logger.log(`Finalized tournament ${tournamentId} with ${placements.length} placements`);
+  }
+
+  @OnWorkerEvent('active')
+  onActive(job: Job<FinalizeTournamentPayload>) {
+    this.logger.debug(`Finalize job ${job.id} started`);
+  }
+
+  @OnWorkerEvent('completed')
+  onCompleted(job: Job<FinalizeTournamentPayload>) {
+    this.logger.debug(`Finalize job ${job.id} completed`);
+  }
+
+  // Failures are retried per the queue's backoff settings; this makes each
+  // attempt visible in the logs rather than failing silently until the last one.
+  @OnWorkerEvent('failed')
+  onFailed(job: Job<FinalizeTournamentPayload> | undefined, error: Error) {
+    this.logger.error(
+      `Finalize job ${job?.id} failed (attempt ${job?.attemptsMade}): ${error.message}`,
+    );
   }
 }

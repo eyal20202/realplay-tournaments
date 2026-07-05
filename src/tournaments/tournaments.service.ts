@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { Tournament } from '@prisma/client';
@@ -23,6 +23,8 @@ export interface LeaderboardResponseDto {
 
 @Injectable()
 export class TournamentsService {
+  private readonly logger = new Logger(TournamentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
@@ -45,10 +47,13 @@ export class TournamentsService {
     // closes. jobId = tournament.id makes this idempotent to schedule twice
     // (e.g. on a retried request) - BullMQ will just no-op the duplicate add.
     const delay = Math.max(0, endsAt.getTime() - Date.now());
-    await this.snapshotQueue.add(
+    const job = await this.snapshotQueue.add(
       FINALIZE_TOURNAMENT_JOB,
       { tournamentId: tournament.id },
       { jobId: tournament.id, delay },
+    );
+    this.logger.log(
+      `Scheduled finalize job ${job.id} for tournament ${tournament.id} at ${endsAt.toISOString()}`,
     );
 
     return tournament;

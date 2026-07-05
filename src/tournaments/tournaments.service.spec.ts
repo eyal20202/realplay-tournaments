@@ -12,7 +12,7 @@ describe('TournamentsService', () => {
       tournament: { create: jest.fn(), findUnique: jest.fn() },
     };
     redis = { getLeaderboardPage: jest.fn(), getPlayerCount: jest.fn() };
-    queue = { add: jest.fn() };
+    queue = { add: jest.fn().mockResolvedValue({ id: 'tourney-1' }) };
     service = new TournamentsService(prisma, redis, queue);
   });
 
