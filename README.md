@@ -22,7 +22,7 @@ tournament created ──► BullMQ job delayed until endsAt ──► ZREVRANGE
 Requires Node 20+, Docker.
 
 ```bash
-npm install
+npm install                   # postinstall also generates the Prisma client
 docker compose up -d          # Postgres on :5432, Redis on :6379
 cp .env.example .env
 npx prisma migrate deploy     # applies prisma/migrations/20260701000000_init
@@ -52,11 +52,13 @@ Response tells you which of the (possibly several) matching tournaments actually
 ```json
 {"externalBetId":"bet_123456","playerId":"player_42","matchedTournaments":1,"creditedTournaments":["<tournamentId>"]}
 ```
+Resubmitting the same bet returns 200 again, but with `creditedTournaments: []` — the score is not increased twice.
 
 **Leaderboard**
 ```bash
 curl "localhost:3000/tournaments/<id>/leaderboard?limit=20&offset=0"
 ```
+`limit` defaults to 20 (max 100), `offset` defaults to 0. `rank` accounts for the offset, so page 2 starts at rank 21, not 1.
 ```json
 {"tournamentId":"...","limit":20,"offset":0,"totalPlayers":2,"entries":[{"rank":1,"playerId":"player_42","score":1200}]}
 ```
@@ -71,6 +73,8 @@ Covers: crediting a bet inside a tournament window, duplicate `externalBetId` no
 ## Assumptions
 
 - `startsAt <= createdAt <= endsAt` is inclusive on both ends, per the spec.
+- Scores are sums of raw `amount` values, i.e. in cents (a score of 1200 means $12.00). `currency` is stored on each bet but **not converted** — amounts are summed as-is, which assumes a single currency per deployment. Supporting mixed currencies would need FX normalization at ingestion time (or per-currency leaderboards), which is a product decision, not a technical one.
+- Final placements are written to the `FinalPlacement` table; the spec didn't list a read endpoint for them, so none is exposed — they're for downstream consumers (payouts, history) to query directly.
 - A tournament's identity for dedup purposes is its Postgres `id`. `POST /tournaments` doesn't check for name/date collisions — creating "two identical tournaments" is allowed, since nothing in the spec says otherwise.
 - `amount` must be a positive integer (cents). A zero or negative bet doesn't make sense as a wager and is rejected by validation rather than silently accepted.
 - The leaderboard endpoint always reads live Redis data, even after a tournament has ended and been finalized — it's not redirected to `FinalPlacement`. That table exists specifically for "the durable, final record," which is a separate concern from "what does the live board show right now." Nothing in the spec says the live endpoint should change behavior post-finalization.
