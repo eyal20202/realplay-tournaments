@@ -9,12 +9,35 @@ Bet ingestion, live leaderboard, and end-of-tournament results for RealPlay's ba
 - **BullMQ** schedules one delayed job per tournament (`delay = endsAt - now`, `jobId = tournamentId`) at creation time. When it fires, it reads the full Redis sorted set once and writes `FinalPlacement` rows to Postgres, then marks the tournament `FINALIZED`. Jobs live in Redis, so they survive an app restart.
 
 ```
-POST /bet ──► for each tournament active at bet.createdAt:
-                 insert ProcessedBet (tournamentId, externalBetId) ──► if new row: ZINCRBY leaderboard
+ HTTP request                         NestJS (Fastify)
 
-GET /tournaments/:id/leaderboard ──► ZREVRANGE leaderboard (paginated)
+ POST /tournaments  ─────────────────►  TournamentsService.createTournament
+                                      │
+                                      ├──►   Postgres:  insert Tournament
+                                      └──►   BullMQ:    queue.add(delay = endsAt - now,
+                                                  jobId = tournament.id)
 
-tournament created ──► BullMQ job delayed until endsAt ──► ZREVRANGE (full) ──► upsert FinalPlacement rows, mark FINALIZED
+ POST /bet  ─────────────────────────►  BetsService.processBet
+                                      │
+                                      ├──►   Postgres:  insert ProcessedBet
+                                      │           (unique on tournamentId+externalBetId;
+                                      │           duplicate = no-op, caught and ignored)
+                                      └──►   Redis:     ZINCRBY  (only if the insert was new)
+
+ GET /tournaments/:id/leaderboard  ──►  TournamentsService.getLeaderboard
+                                      │
+                                      └──►   Redis:     ZREVRANGE  (paginated, DESC)
+
+
+      · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · ·
+        async - runs on the queue's own clock, no HTTP request involved
+      · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · ·
+
+ BullMQ worker fires  ───────────────►  SnapshotProcessor.process
+ at tournament.endsAt                 │
+                                      ├──►   Redis:     ZREVRANGE  (full leaderboard)
+                                      └──►   Postgres:  upsert FinalPlacement rows,
+                                                  set Tournament.status = FINALIZED
 ```
 
 ## Setup
